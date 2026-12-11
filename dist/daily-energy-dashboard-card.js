@@ -2,6 +2,13 @@
   'use strict';
   var defaultTitle = 'Daily Energy Dashboard';
   var english = {
+  "Titel ausblenden": "Hide title",
+  "Zwei Entitäten für die Richtungen": "Two entities for the directions",
+  "Vorzeichen umkehren": "Invert sign",
+  "Leistungskachel anzeigen": "Show power tile",
+  "Positive Richtung": "Positive direction",
+  "Negative Richtung": "Negative direction",
+  "Wähle eine Entität mit Vorzeichen oder zwei getrennte Leistungsentitäten. Bei getrennten Entitäten zählt der Betrag jeder Richtung.": "Choose one signed entity or two separate power entities. With separate entities, the magnitude of each direction is used.",
   "Kartentitel (optional)": "Card title (optional)",
   "PV-Ertrag gesamt": "Total solar production",
   "Netzbezug gesamt": "Total grid import",
@@ -185,7 +192,7 @@
     }));
     return result;
   }
-  function plot(lines, start, end, min, max, filled, height, palette, grid) {
+  function plot(lines, start, end, min, max, filled, height, palette, grid, stepFill) {
     var w = 640, h = height;
     var guides = '';
     if (grid) {
@@ -205,13 +212,13 @@
         var x = (p[0] - start) / (end - start) * w;
         var y = h - (Math.min(max, Math.max(i === 5 ? 0 : min, p[1])) - min) / (max - min) * h;
         // Measured power holds its state until the next event. The forecast is interpolated.
-        if (j && grid && i < 5) return 'H' + x.toFixed(2) + 'V' + y.toFixed(2);
+        if (j && (stepFill || (grid && i < 5))) return 'H' + x.toFixed(2) + 'V' + y.toFixed(2);
         return (j ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
       }).join('');
       if (!d) return '';
       var color = (palette || colors)[i];
       var fill = filled || i === 5;
-      var baseline = i === 5 ? h - (0 - min) / (max - min) * h : h;
+      var baseline = i === 5 || stepFill ? h - (0 - min) / (max - min) * h : h;
       var area = fill ? d + 'L' + ((points[points.length - 1][0] - start) / (end - start) * w) + ' ' + baseline +
         'L' + ((points[0][0] - start) / (end - start) * w) + ' ' + baseline + 'Z' : '';
       return (area ? '<path d="' + area + '" fill="' + color + '" opacity=".23"/>' : '') +
@@ -220,6 +227,25 @@
     if (grid) paths.unshift(guides);
     return '<svg aria-hidden="true" viewBox="0 0 640 ' + h + '" preserveAspectRatio="none">' + paths.join('') + '</svg>';
   }
+  var powerFields = fields.slice(6);
+
+  function combineDirections(positive, negative) {
+    var changes = new Map();
+    [positive, negative].forEach(function (series, direction) {
+      series.forEach(function (point) {
+        if (!changes.has(point[0])) changes.set(point[0], []);
+        changes.get(point[0])[direction] = Math.abs(point[1]);
+      });
+    });
+    var levels = [NaN, NaN];
+    var combined = [];
+    Array.from(changes.keys()).sort(function (a, b) { return a - b; }).forEach(function (time) {
+      changes.get(time).forEach(function (value, direction) { levels[direction] = value; });
+      if (levels.every(Number.isFinite)) combined.push([time, levels[0] - levels[1]]);
+    });
+    return combined;
+  }
+
   function history(hass, entities, start, end) {
     var selected = entities.filter(Boolean);
     if (!selected.length) return Promise.resolve(entities.map(function () { return []; }));
@@ -234,7 +260,7 @@
         }).filter(function (p) { return Number.isFinite(p[0]) && Number.isFinite(p[1]); });
       });
       return entities.map(function (entity, i) {
-        var scale = factor(hass, entity, fields[i][2]);
+        var scale = factor(hass, entity, i < fields.length ? fields[i][2] : 'power');
         return Number.isFinite(scale) ? (grouped[entity] || []).map(function (p) { return [p[0],p[1]*scale]; }) : [];
       });
     });
@@ -244,7 +270,11 @@
     static getStubConfig() { return {off_peak_start:'00:00',off_peak_end:'00:00'}; }
     setConfig(config) {
       this.config = config;
-      this.entities = fields.map(function (field) { return config[field[0]]; });
+      this.entities = fields.map(function (field) { return config[field[0]]; }).concat(
+        powerFields.map(function (field) {
+          return config[field[0] + '_split'] ? config[field[0] + '_negative'] : undefined;
+        })
+      );
       this._loaded = 0;
       if (this.isConnected) this.updatePreview();
     }
@@ -324,9 +354,32 @@
         return '<article><div>' + title + '</div><strong>' + value + ' <small>' + unit + '</small></strong>' +
           plot([points], start, end, 0, max, true, 44, [color]) + '</article>';
       }
-      var power = rows.slice(6).map(function (series) {
-        return series.filter(function (p) { return p[0] >= start; });
+      var config = this.config;
+      var sampleTime = Math.min(Date.now(), end);
+      var hass = this._hass;
+      function livePower(entity) {
+        var value = hass.states[entity];
+        return value ? parseFloat(value.state) * factor(hass, entity, 'power') : NaN;
+      }
+      var readings = powerFields.map(function (field, i) {
+        var key = field[0], primary = entities[6 + i], secondary = entities[fields.length + i];
+        var split = config[key + '_split'];
+        var sign = config[key + '_invert'] ? -1 : 1;
+        var configured = !!primary && (!split || !!secondary);
+        var positive = livePower(primary), negative = livePower(secondary);
+        var watts = configured ? sign * (split ? Math.abs(positive) - Math.abs(negative) : positive) : NaN;
+        var primaryHistory = rows[6 + i] || [], negativeHistory = rows[fields.length + i] || [];
+        var samples = !configured && split ? [] :
+          split ? combineDirections(primaryHistory, negativeHistory) : primaryHistory;
+        var points = samples.filter(function (p) { return p[0] >= start && p[0] <= end; })
+          .map(function (p) { return [p[0], p[1] * sign]; });
+        if (split) {
+          var initial = samples.filter(function (p) { return p[0] < start; });
+          if (initial.length && (!points.length || points[0][0] > start)) points.unshift([start, last(initial) * sign]);
+        }
+        return {configured:configured, watts:watts, points:points, tile:!!config[key + '_tile']};
       });
+      var power = readings.map(function (reading) { return reading.points; });
       var traces = [power[0], power[1], power[2], power[3], power[4], forecast];
       var extrema = traces.reduce(function (acc, series) {
         series.forEach(function (p) {
@@ -353,7 +406,6 @@
           ('0' + h).slice(-2) + ':00</span>');
       }
       var labels = ['PV', t('Haus'), t('Netz'), t('Batterie'), t('Ladepunkt'), t('PV-Prognose')];
-      var liveEntities = entities.slice(6);
       var nowTime = Date.now();
       var forecastToday = forecast.filter(function (p) { return p[0] >= start && p[0] <= end; });
       function atTime(points, time, interpolate) {
@@ -375,14 +427,25 @@
       function swatch(i) {
         return '<i class="swatch' + (i === 5 ? ' forecast' : '') + '" style="background:' + colors[i] + '"></i>';
       }
-      var hass = this._hass;
       var legend = labels.map(function (label, i) {
-        if (!label || (i === 5 ? !this.config.forecast_entry : !liveEntities[i])) return '';
-        var live = hass.states[liveEntities[i]];
-        var value = i === 5 ? atTime(forecastToday, nowTime, true) :
-          (live ? parseFloat(live.state) * factor(hass, liveEntities[i], 'power') : NaN);
+        if (i === 5 ? !config.forecast_entry : !readings[i].configured) return '';
+        var value = i === 5 ? atTime(forecastToday, nowTime, true) : readings[i].watts;
         return '<span>' + swatch(i) + label + ' <b>' + kw(value) + '</b></span>';
-      }, this).join('');
+      }).join('');
+      var powerTiles = readings.map(function (reading, i) {
+        if (!reading.tile) return '';
+        var points = reading.points;
+        if (points.length && Number.isFinite(reading.watts) && points[points.length - 1][0] < sampleTime) {
+          points = points.concat([[sampleTime, last(points)]]);
+        }
+        var bounds = points.reduce(function (range, point) {
+          return [Math.min(range[0], point[1]), Math.max(range[1], point[1])];
+        }, [0, Math.max(0, reading.watts || 0)]);
+        if (Number.isFinite(reading.watts)) bounds[0] = Math.min(bounds[0], reading.watts);
+        if (bounds[0] === bounds[1]) bounds[1] = 1000;
+        return '<article><div>' + labels[i] + '</div><strong>' + kw(reading.watts) + '</strong>' +
+          plot([points], start, end, bounds[0], bounds[1], true, 44, [colors[i]], null, true) + '</article>';
+      }).filter(Boolean).join('');
       var powerChart = '<div class="plot"><div class="y-axis">' + ticks.join('') + '</div>' +
         '<div class="plot-area" tabindex="0" aria-label="Leistungsverlauf. Pfeiltasten zeigen die Werte zur gewählten Uhrzeit.">' +
         plot(traces, start, end, min, max, false, 220, null, step) +
@@ -427,7 +490,7 @@
         [t('Batterieentladung'), approx(now[4], 2, 'kWh')],
         [t('Stand'), timestamp(latest)]
       ], 'summary-table') + '</div>';
-      var hasTrace = labels.map(function (_, i) { return i === 5 ? !!this.config.forecast_entry : !!liveEntities[i]; }, this);
+      var hasTrace = labels.map(function (_, i) { return i === 5 ? !!this.config.forecast_entry : readings[i].configured; }, this);
       function price(value, unit) { return format(value * 100, 2) + ' ct/' + unit; }
       var charges = !tariff ? '<p>' + t('Tarifdaten im Karteneditor eintragen.') + '</p>' : table([t('Posten'), t('Energie'), t('Betrag'), t('Tarif / Hinweis')], [
         [t('Nebentarif') + ' · ' + tariff.start + '–' + tariff.end, amount(cost.go, 3, 'kWh'), amount(cost.go * tariff.offPeak, 2, '€'), price(tariff.offPeak, 'kWh')],,
@@ -466,15 +529,16 @@
         '@media(max-width:520px){configurable-energy-dashboard-card .x-axis .even:nth-child(4n+3){display:none}configurable-energy-dashboard-card .summary-grid{gap:4px 10px}configurable-energy-dashboard-card .charges-table th,configurable-energy-dashboard-card .charges-table td{padding:4px 2px}configurable-energy-dashboard-card .charges-table th:nth-child(4),configurable-energy-dashboard-card .charges-table td:nth-child(4){padding-left:6px}configurable-energy-dashboard-card table{font-size:.75rem}}' +
         'configurable-energy-dashboard-card .charges summary{cursor:pointer;font-size:1.04rem;font-weight:600}configurable-energy-dashboard-card .charges[open] summary{margin-bottom:8px}' +
         'configurable-energy-dashboard-card .card-title{margin:0 0 10px;font-size:1.25rem;overflow-wrap:anywhere}' +
-        '</style><ha-card><h2 class="card-title"></h2><div class="tiles">' +
+        'configurable-energy-dashboard-card .power-tiles{margin-top:8px}configurable-energy-dashboard-card .power-tiles article:last-child:nth-child(odd){grid-column:1/-1}' +
+        '</style><ha-card>' + (config.hide_title ? '' : '<h2 class="card-title"></h2>') + '<div class="tiles">' +
         tile(t('PV-Ertrag heute'),format(now[0],2),'kWh',current[0],Math.max(20,now[0]||0),colors[0]) +
         tile(t('Netzbezug heute'),format(now[1],2),'kWh',current[1],Math.max(20,now[1]||0),colors[2]) +
         tile(t('Batterieladezustand'),format(soc,0),'%',rows[5],100,colors[3]) +
         tile(t('Stromkosten heute'),Number.isFinite(last(euros)) ? '≈ '+format(last(euros),2) : '–','€',euros,Math.max(20,last(euros)||0),'#ff9830') +
-        '</div><section><h2>' + t('Leistung heute') + '</h2>'+powerChart+'</section>' +
+        '</div>' + (powerTiles ? '<div class="tiles power-tiles">' + powerTiles + '</div>' : '') + '<section><h2>' + t('Leistung heute') + '</h2>'+powerChart+'</section>' +
         '<section><h2>' + t('Tagesbilanz · ≈ Näherungswert') + '</h2>'+balance+'</section>' +
         '<section><details class="charges"' + (chargesOpen ? ' open' : '') + '><summary>' + t('Stromkosten heute · Aufschlüsselung') + '</summary>' + charges + '</details></section></ha-card>';
-      this.querySelector('.card-title').textContent = title || defaultTitle;
+      if (!config.hide_title) this.querySelector('.card-title').textContent = title || defaultTitle;
       var area = this.querySelector('.plot-area');
       var crosshair = this.querySelector('.crosshair');
       var tooltip = this.querySelector('.power-tooltip');
@@ -549,23 +613,34 @@
       var self = this;
       var t = translator(cardLanguage(this._hass));
       var root = this.shadowRoot || this.attachShadow({mode:'open'});
-      root.innerHTML = '<style>:host{display:block;color:var(--primary-text-color)}fieldset{min-width:0;margin:0 0 16px;padding:12px;border:1px solid var(--divider-color);border-radius:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}legend{font-weight:600}label{min-width:0;display:grid;gap:4px}select,input{font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px;min-height:40px;padding:6px;box-sizing:border-box;width:100%}p{grid-column:1/-1;margin:0;color:var(--secondary-text-color);font-size:.875rem}.direction{color:var(--primary-text-color);border-inline-start:3px solid var(--primary-color);padding-inline-start:8px}</style>';
+      root.innerHTML = '<style>:host{display:block;color:var(--primary-text-color)}fieldset{min-width:0;margin:0 0 16px;padding:12px;border:1px solid var(--divider-color);border-radius:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}legend{font-weight:600}label{min-width:0;display:grid;gap:4px}select,input{font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px;min-height:40px;padding:6px;box-sizing:border-box;width:100%}p{grid-column:1/-1;margin:0;color:var(--secondary-text-color);font-size:.875rem}.entity-field{min-width:0}.entity-field[hidden]{display:none}ha-entity-picker{display:block;width:100%;min-width:0}.power-series{grid-column:1/-1;margin:0}.check-field{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:8px}.check-field input{width:auto;min-height:auto}.direction{color:var(--primary-text-color);border-inline-start:3px solid var(--primary-color);padding-inline-start:8px}</style>';
       var appearance = document.createElement('fieldset');
       root.appendChild(appearance);
       control(appearance, 'title', t('Kartentitel (optional)'), 'text');
       this.controls.title.placeholder = defaultTitle;
+      control(appearance, 'hide_title', t('Titel ausblenden'), 'checkbox');
       var groups = {
         energy: group(t('Energiezähler'), t('Kumulative Zähler in Wh, kWh oder MWh. Verwende getrennte, aufwärts zählende Werte für Netzbezug, Einspeisung, Batterieladung und Batterieentladung. Daraus entstehen Tagesbilanz und Stromkosten.')),
         percent: group(t('Batterieladezustand'), t('Der aktuelle Füllstand in Prozent und sein Tagesverlauf.')),
-        power: group(t('Momentanleistung'), t('Aktuelle Leistung in W, kW oder MW, möglichst mit Recorder-Verlauf. Bei gerichteten Leistungen muss das Vorzeichen stimmen.'))
+        power: group(t('Momentanleistung'), t('Wähle eine Entität mit Vorzeichen oder zwei getrennte Leistungsentitäten. Bei getrennten Entitäten zählt der Betrag jeder Richtung.'))
       };
-      fields.forEach(function (field) { control(groups[field[2]], field[0], t(field[1]), 'entity', field[2]); });
-      var direction = document.createElement('p');
-      direction.className = 'direction';
-      direction.innerHTML = t('<strong>Netz:</strong> Bezug positiv (+), Einspeisung negativ (−). ') +
-        t('<strong>Batterie:</strong> Entladung ins Haus positiv (+), Ladung negativ (−). ') +
-        t('<strong>PV, Haus und Ladepunkt:</strong> Erzeugung bzw. Verbrauch positiv (+).');
-      groups.power.insertBefore(direction, groups.power.children[2] || null);
+      fields.slice(0,6).forEach(function (field) {
+        control(groups[field[2]], field[0], t(field[1]), 'entity', field[2]);
+      });
+      powerFields.forEach(function (field) {
+        var key = field[0];
+        var series = document.createElement('fieldset');
+        series.className = 'power-series';
+        var legend = document.createElement('legend');
+        legend.textContent = t(field[1]);
+        series.appendChild(legend);
+        groups.power.appendChild(series);
+        control(series, key + '_split', t('Zwei Entitäten für die Richtungen'), 'checkbox');
+        control(series, key, t(field[1]), 'entity', 'power');
+        control(series, key + '_negative', t('Negative Richtung'), 'entity', 'power');
+        control(series, key + '_invert', t('Vorzeichen umkehren'), 'checkbox');
+        control(series, key + '_tile', t('Leistungskachel anzeigen'), 'checkbox');
+      });
       var forecast = group(t('Solarprognose'), t('Optional. Zeigt die erwartete PV-Leistung für den Tag als Fläche.'));
       control(forecast,'forecast_entry',t('Forecast.Solar-Installation (optional)'),'select');
       var tariffs = group(t('Stromtarif'), t('Preise und Tarifzeiten für die tägliche Kostenschätzung. Für einen Einheitstarif wähle dieselbe Start- und Endzeit. Setze nicht benötigte Preise auf 0.'));
@@ -582,7 +657,9 @@
         return fieldset;
       }
       function control(parent, key, title, type, kind) {
-        var label = document.createElement('label');
+        var label = document.createElement(type === 'entity' ? 'div' : 'label');
+        if (type === 'entity') label.className = 'entity-field';
+        if (type === 'checkbox') label.className = 'check-field';
         var input = document.createElement(type === 'entity' ? 'ha-entity-picker' : type === 'select' ? 'select' : 'input');
         if (type === 'entity') {
           input.label = title;
@@ -603,12 +680,13 @@
           if (type === 'number') input.step = 'any';
         }
         input.addEventListener(type === 'entity' ? 'value-changed' : type === 'text' ? 'input' : 'change', function (event) {
-          var value = type === 'entity' ? event.detail.value : input.value;
+          var value = type === 'entity' ? event.detail.value : type === 'checkbox' ? input.checked : input.value;
           var config = Object.assign({}, self.config);
           if (!value) delete config[key];
           else config[key] = type === 'number' ? input.valueAsNumber : value;
           if (config[key] === (self.config || {})[key]) return;
           self.config = config;
+          if (type === 'checkbox') self.sync();
           self.dispatchEvent(new CustomEvent('config-changed', {
             detail:{config:config}, bubbles:true, composed:true
           }));
@@ -622,6 +700,7 @@
       if (!this.controls) return;
       var self = this, config = this.config || {};
       this.syncEntities();
+      this.controls.hide_title.checked = !!config.hide_title;
       var title = typeof config.title === 'string' ? config.title : '';
       if (this.controls.title.value !== title) this.controls.title.value = title;
       var t = translator(cardLanguage(this._hass));
@@ -634,11 +713,24 @@
     syncEntities() {
       if (!this.controls) return;
       var self = this, config = this.config || {};
-      fields.forEach(function (field) {
-        var picker = self.controls[field[0]];
-        if (self._hass) picker.hass = self._hass;
-        if (picker.value !== config[field[0]]) picker.value = config[field[0]];
+      var t = translator(cardLanguage(this._hass));
+      fields.forEach(function (field, i) {
+        var key = field[0];
+        syncPicker(key);
+        if (i < 6) return;
+        var split = !!config[key + '_split'];
+        self.controls[key].label = t(split ? 'Positive Richtung' : field[1]);
+        syncPicker(key + '_negative');
+        self.controls[key + '_negative'].parentElement.hidden = !split;
+        ['_split', '_invert', '_tile'].forEach(function (suffix) {
+          self.controls[key + suffix].checked = !!config[key + suffix];
+        });
       });
+      function syncPicker(key) {
+        var picker = self.controls[key];
+        if (self._hass) picker.hass = self._hass;
+        if (picker.value !== config[key]) picker.value = config[key];
+      }
     }
     setOptions(key, options, placeholder) {
       var input = this.controls[key];
