@@ -12,7 +12,7 @@ class Element {
   }
   set innerHTML(value) { this.html = value; this.children = []; }
   get innerHTML() { return this.html; }
-  appendChild(child) { this.children.push(child); }
+  appendChild(child) { child.parentElement = this; this.children.push(child); }
   insertBefore(child, reference) { this.children.splice(this.children.indexOf(reference), 0, child); }
   attachShadow() { return this.shadowRoot = new Element(); }
   querySelector(selector) {
@@ -123,4 +123,26 @@ test('measured power holds its state between changes while the forecast stays li
   const measured = card.innerHTML.match(/d="M0\.00 220\.00H320\.00V0\.00H480\.00V220\.00"[^>]+stroke=/g);
   assert.equal(measured.length, 5);
   assert.match(card.innerHTML, /d="M0\.00 220\.00L320\.00 0\.00L480\.00 220\.00L[^"]+Z" fill="#fade2a"/);
+});
+
+test('split directional power, inversion, optional tile and hidden title', () => {
+  const Card = load().elements.get('configurable-energy-dashboard-card');
+  const card = new Card();
+  const start = +new Date(2026, 0, 1), end = start + 86400000;
+  card.hass = { language: 'en', states: {
+    'sensor.import': { state: '2', attributes: { unit_of_measurement: 'kW' } },
+    'sensor.export': { state: '-300', attributes: { unit_of_measurement: 'W' } },
+  } };
+  card.setConfig({
+    grid_power: 'sensor.import', grid_power_negative: 'sensor.export',
+    grid_power_split: true, grid_power_invert: true, grid_power_tile: true, hide_title: true,
+  });
+  const rows = Array.from({ length: 16 }, () => []);
+  rows[8] = [[start, 2000], [start + 7200000, 0]];
+  rows[13] = [[start, 300], [start + 3600000, 1000]];
+  card.render(rows, [], start, end);
+  assert.match(card.innerHTML, /Grid <b>-1\.70 kW/);
+  assert.match(card.innerHTML, /class="tiles power-tiles"><article><div>Grid<\/div><strong>-1\.70 kW/);
+  assert.match(card.innerHTML, /H26\.67V[^H]+H53\.33V[^"]+"[^>]+stroke="#f2495c"/);
+  assert.doesNotMatch(card.innerHTML, /<h2 class="card-title">/);
 });
