@@ -12,7 +12,6 @@ Eine konfigurierbare Karte für PV-Ertrag, Netzbezug, Batterieladezustand, Momen
 ## Installation und Update
 
 [![Daily Energy Dashboard im Home Assistant Marketplace öffnen](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mrtnbt&repository=daily-energy-dashboard-card&category=plugin)
-[![Daily Energy Dashboard über HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mrtnbt&repository=daily-energy-dashboard-card&category=plugin)
 
 - **HACS.** Installiere oder aktualisiere **Daily Energy Dashboard** in der Kategorie **Dashboard**. Falls die Karte in deinem Katalog fehlt, füge [das Repository](https://github.com/mrtnbt/daily-energy-dashboard-card) als benutzerdefiniertes Repository der Kategorie **Dashboard** hinzu.
 - **Home Assistant Marketplace.** Installiere die Karte als Dashboard-Inhalt. Über **Über Link hinzufügen** kannst du dieselbe Repository-URL verwenden.

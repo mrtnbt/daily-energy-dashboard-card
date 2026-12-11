@@ -12,7 +12,6 @@ A configurable Home Assistant dashboard card for daily solar production, grid im
 ## Install or update
 
 [![Open Daily Energy Dashboard in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mrtnbt&repository=daily-energy-dashboard-card&category=plugin)
-[![Open Daily Energy Dashboard through HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mrtnbt&repository=daily-energy-dashboard-card&category=plugin)
 
 - **HACS.** Install or update **Daily Energy Dashboard** under **Dashboard**. If it is missing from your catalog, add [the repository](https://github.com/mrtnbt/daily-energy-dashboard-card) as a custom repository with category **Dashboard**.
 - **Home Assistant Marketplace.** Install the card as Dashboard content. You can also use **Add from link** with the same repository URL.
