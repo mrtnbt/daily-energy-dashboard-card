@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Daily Energy Dashboard icon</title>
+  <defs>
+    <linearGradient id="green" x2=".25" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#dbff9f"/>
+      <stop offset=".48" stop-color="#9deb4e"/>
+      <stop offset="1" stop-color="#44b71e"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#e3f9ce"/>
+    </linearGradient>
+  </defs>
+  <rect x="23" y="23" width="466" height="466" rx="110" fill="url(#green)" stroke="#427f28" stroke-width="4"/>
+  <rect x="30" y="30" width="452" height="452" rx="103" fill="none" stroke="#f1ffd5" stroke-opacity=".55" stroke-width="4"/>
+  <rect x="92" y="111" width="328" height="290" rx="42" fill="#135029" stroke="#103a21" stroke-width="5"/>
+  <path d="M134 184h244M134 244h244M134 304h244M192 153v200M256 153v200M320 153v200" stroke="#ccf5aa" stroke-opacity=".23" stroke-width="3"/>
+  <path d="M135 322h50v-45h49v31h55v-76h43v-34h44" fill="none" stroke="url(#light)" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M289 142l-39 57h29l-6 42 43-61h-30z" fill="#f6ffd8" stroke="#135029" stroke-width="5" stroke-linejoin="round"/>
+</svg>

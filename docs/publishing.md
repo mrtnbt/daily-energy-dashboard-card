@@ -1,12 +1,10 @@
-# First release
+# Publish an update
 
-1. Create a public GitHub repository named `daily-energy-dashboard-card` and upload the contents of this folder, including `.github`. Enable Issues and add a description and the topics `home-assistant`, `lovelace`, and `energy`.
-2. Enable the GitHub **Sponsor** button before publishing the release. The repository includes `.github/FUNDING.yml` with the same PayPal link as Browser Switchboard. Verify the Sponsor button on GitHub.
-3. Run the Validate workflow and check both jobs. The Marketplace validation must pass without ignored checks.
-4. Publish a full GitHub release, for example `v1.0.0`. The release workflow attaches `daily-energy-dashboard-card.js`. Check that the asset is present before sharing the release.
-5. Test **Settings → Marketplace → Add from link** with the new repository URL. Install as Dashboard content, reload the frontend, and try the picker and visual editor in both languages.
-6. For a public catalog entry, submit a pull request from your personal fork of [hacs/default](https://github.com/hacs/default). Add your repository alphabetically to the `plugin` file and complete the pull request template with the release and passing HACS validation links.
+1. Review the bilingual release notes in [CHANGELOG.md](../CHANGELOG.md) and the English and German READMEs. Check the green icon in both READMEs and verify that the GitHub **Sponsor** button uses the PayPal link from `.github/FUNDING.yml`.
+2. Run `node --test` and `node --check dist/daily-energy-dashboard-card.js`. After pushing the approved changes, wait for both jobs in the GitHub **Validate** workflow, including the HACS check for category `plugin`.
+3. Create the GitHub release for the approved tag and attach `dist/daily-energy-dashboard-card.js` as `daily-energy-dashboard-card.js`. The release workflow can attach it after publication. Check that the downloadable file matches the tested card.
+4. Update an installation through HACS and reload Home Assistant. Verify that existing entities still show, the visual editor opens and the new options are available. HACS lists the repository under **Dashboard** and shows the English README on the repository detail page.
 
-The repository slug and the MIT license are proposed release choices. Confirm the copyright attribution before publishing.
+The PNG icon is used in the README. The layout image in Home Assistant's card picker is a separate preview. Dashboard repositories have no icon field in `hacs.json`.
 
-[Home Assistant dashboard packaging](https://contributors.home-assistant.io/marketplace/guides/dashboard/) · [Catalog submission](https://contributors.home-assistant.io/marketplace/guides/catalog/)
+[HACS dashboard packaging](https://hacs.dev/docs/publish/plugin/) · [Home Assistant Marketplace manifest fields](https://contributors.home-assistant.io/marketplace/reference/hacs-json/)
