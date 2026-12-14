@@ -36,6 +36,19 @@ Gib einen eigenen Kartentitel ein, lass das Feld für **Daily Energy Dashboard**
 
 Voraussetzung ist Home Assistant 2026.11 oder neuer. Die Karte hat keine externen Laufzeitabhängigkeiten.
 
+## Quadratische Karten
+
+Wähle die gewünschte Variante unter **Karte hinzufügen**. Die quadratischen Karten sind für eine Browseransicht mit 480 × 480 Pixeln ausgelegt. Sie verwenden dieselben Entitäts- und Tarifeinstellungen wie die bisherige Karte.
+
+| Karte | Inhalt |
+| --- | --- |
+| **Daily Energy Dashboard · Square · Rotation** | Wechselt zwischen Übersicht, Leistung und Bilanz. Im Editor wählst du die Seiten und die Anzeigedauer pro Seite. |
+| **Daily Energy Dashboard · Square · Overview** | Vier Tageskacheln für PV-Ertrag, Netzbezug, Batterieladezustand und geschätzte Stromkosten. |
+| **Daily Energy Dashboard · Square · Power** | Heutiges Leistungsdiagramm, aktuelle Werte und aktivierte Leistungskacheln. Tippe auf das Diagramm oder ziehe darüber, um historische Werte zu sehen. |
+| **Daily Energy Dashboard · Square · Balance & Costs** | Eigenverbrauch, Autarkie, Energiewerte und geschätzte Nettokosten mit aufklappbarer Tarifaufschlüsselung. |
+
+Der Wechsel erfolgt standardmäßig alle 30 Sekunden. Nach manueller Auswahl beginnt für den gewählten Reiter ein volles Intervall. Ist nur eine Seite aktiv, bleibt sie sichtbar. Auf der Leistungsseite ersetzt jede aktivierte Leistungskachel ihren Legendeneintrag. Bei Platzbedarf lässt sich der Wertebereich scrollen.
+
 ## Unterstützung
 
 Wenn dir die Karte gefällt, kannst du dich [mit einer Spende per PayPal bedanken](https://paypal.me/mrtnbt).
