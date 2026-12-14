@@ -36,6 +36,19 @@ Enter a custom title, leave the title field empty to use **Daily Energy Dashboar
 
 Requires Home Assistant 2026.11 or newer. The card has no external runtime dependencies.
 
+## Square cards
+
+Choose a card under **Add card**. The square layouts are designed for a 480 × 480 browser viewport and use the same entity and tariff settings as the original card.
+
+| Card | Contents |
+| --- | --- |
+| **Daily Energy Dashboard · Square · Rotation** | Shows Overview, Power and Balance in turn. Select the pages and seconds per page in the editor. |
+| **Daily Energy Dashboard · Square · Overview** | Four daily tiles for solar production, grid import, battery state of charge and estimated electricity cost. |
+| **Daily Energy Dashboard · Square · Power** | Today's power chart, current readings and any enabled power tiles. Tap or drag on the chart to see historical values. |
+| **Daily Energy Dashboard · Square · Balance & Costs** | Self-consumption, autonomy, energy totals and estimated net cost, with an expandable tariff breakdown. |
+
+Rotation defaults to 30 seconds. Selecting a page manually starts a full interval for that page. If only one page is enabled, it stays visible. On the Power page, each enabled power tile replaces its legend entry. The readings area scrolls when the tiles need more space.
+
 ## Support
 
 If the card is useful to you, you can [say thanks with a donation via PayPal](https://paypal.me/mrtnbt).

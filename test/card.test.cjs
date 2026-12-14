@@ -20,15 +20,17 @@ class Element {
     if (!this.nodes.has(selector)) this.nodes.set(selector, { addEventListener() {} });
     return this.nodes.get(selector);
   }
+  querySelectorAll() { return []; }
   addEventListener() {}
   getRootNode() { return { host: this.host }; }
 }
 
-function load() {
+function load(timers = {}) {
   const elements = new Map();
   const window = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/daily-energy-dashboard-card.js'), 'utf8'), {
     window,
+    ...timers,
     HTMLElement: Element,
     document: { createElement: () => new Element() },
     customElements: {
@@ -145,4 +147,52 @@ test('split directional power, inversion, optional tile and hidden title', () =>
   assert.match(card.innerHTML, /class="tiles power-tiles"><article><div>Grid<\/div><strong>-1\.70 kW/);
   assert.match(card.innerHTML, /H26\.67V[^H]+H53\.33V[^"]+"[^>]+stroke="#f2495c"/);
   assert.doesNotMatch(card.innerHTML, /<h2 class="card-title">/);
+});
+
+test('square variants share pages and rotation skips disabled pages after a manual switch', () => {
+  const timers = new Map();
+  let nextTimer = 0;
+  const { elements, window } = load({
+    setTimeout(callback, ms) {
+      timers.set(++nextTimer, { callback, ms });
+      return nextTimer;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  const type = 'configurable-energy-dashboard-card-square';
+  assert.equal(window.customCards.length, 5);
+  const rows = Array.from({ length: 16 }, () => []);
+  const start = +new Date(2026, 0, 1);
+  const config = { square_power: false, hide_title: true };
+  const rotation = new (elements.get(type))();
+  rotation.setConfig(config);
+  rotation.isConnected = true;
+  rotation.render(rows, [], start, start + 86400000);
+  assert.match(rotation.innerHTML, /square-page square-overview/);
+  assert.doesNotMatch(rotation.innerHTML, /data-page="power"/);
+  const firstTimer = rotation.rotationTimer;
+  rotation.showSquarePage('balance');
+  assert.equal(timers.has(firstTimer), false);
+  assert.match(rotation.innerHTML, /square-page square-balance/);
+  const timer = timers.get(rotation.rotationTimer);
+  assert.equal(timer.ms, 30000);
+  timer.callback();
+  assert.match(rotation.innerHTML, /square-page square-overview/);
+  rotation.disconnectedCallback();
+  assert.equal(timers.size, 0);
+
+  const power = new (elements.get(type + '-power'))();
+  power.setConfig({ hide_title: true, pv_power: 'sensor.pv', pv_power_tile: true });
+  power.render(rows, [], start, start + 86400000);
+  assert.match(power.innerHTML, /square-page square-power/);
+  assert.match(power.innerHTML, /class="legend"><\/div><div class="tiles power-tiles">/);
+  assert.doesNotMatch(power.innerHTML, /data-page=/);
+
+  const singlePage = new (elements.get(type))();
+  singlePage.setConfig({ square_overview: false, square_power: false });
+  singlePage.isConnected = true;
+  singlePage.render(rows, [], start, start + 86400000);
+  assert.match(singlePage.innerHTML, /square-page square-balance/);
+  assert.doesNotMatch(singlePage.innerHTML, /data-page=/);
+  assert.equal(timers.size, 0);
 });

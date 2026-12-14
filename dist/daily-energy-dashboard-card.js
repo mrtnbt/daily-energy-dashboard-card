@@ -52,6 +52,10 @@
   "Einspeisevergütung": "Export credit",
   "Grundpreis pro Tag": "Daily charge",
   "Tag": "day",
+  "Netzbezug": "Grid import",
+  "Seitenwechsel": "Page rotation",
+  "Wähle die sichtbaren Seiten und die Anzeigedauer pro Seite.": "Select the visible pages and how long each page stays visible.",
+  "Sekunden pro Seite": "Seconds per page",
   "Nettokosten": "Net cost",
   "Bezug + Grundpreis − Vergütung": "Import + daily charge − export credit",
   "PV · entgangene Einspeisevergütung": "Solar · forgone export credit",
@@ -265,10 +269,69 @@
       });
     });
   }
+  var squarePages = [
+    ['overview', 'Übersicht', 'Overview'],
+    ['power', 'Leistung', 'Power'],
+    ['balance', 'Bilanz', 'Balance']
+  ];
+  var cardType = 'configurable-energy-dashboard-card';
+  function squareLabel(page, locale) { return page[locale === 'de-DE' ? 1 : 2]; }
+  function enabledPages(config) {
+    var pages = squarePages.filter(function (page) { return config['square_' + page[0]] !== false; });
+    return pages.length ? pages : [squarePages[0]];
+  }
+  function rotationSeconds(config) {
+    var seconds = Number(config.rotation_seconds);
+    return Number.isFinite(seconds) && seconds >= 1 && seconds <= 86400 ? seconds : 30;
+  }
+
+  var squareStyle = `
+    .square-card{box-sizing:border-box;aspect-ratio:1;inline-size:min(100%,480px);margin-inline:auto;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
+    .square-card .card-title{flex:none}
+    .square-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-bottom:8px;flex:none}
+    .square-tabs button{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;min-height:44px;padding:4px;cursor:pointer}
+    .square-tabs button[aria-pressed=true]{border-color:var(--primary-color);font-weight:700}
+    .square-page{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;gap:6px}
+    .square-page h2{flex:none;margin-bottom:2px}
+    .square-overview .tiles{flex:1;grid-template-rows:repeat(2,minmax(0,1fr))}
+    .square-overview article{display:flex;flex-direction:column;overflow:hidden}
+    .square-overview article strong{font-size:clamp(1.15rem,6cqi,2rem)}
+    .square-overview article svg{height:auto;flex:1;min-height:12px;margin-top:3px}
+    .square-card .square-power .plot{display:flex;flex:1;min-height:84px;margin:6px 16px 21px 45px}
+    .square-card .plot-area{flex:1;min-width:0;touch-action:pan-y}
+    .square-card .plot svg{height:100%}
+    .square-card .square-power .x-axis span.major{display:block}
+    .square-card .x-axis span:not(.major){display:none}
+    @media(max-width:520px) and (max-height:560px){
+      .square-card{inline-size:min(100%,max(240px,calc(100dvh - 72px)))}
+    }
+    .square-power .square-readings{flex:none;max-height:42%;overflow:auto}
+    .square-power .legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+    .square-power .legend b{margin-inline-start:auto}
+    .square-power .power-tiles{margin:4px 0}
+    .square-power .power-tiles article{padding:4px 6px}
+    .square-power .power-tiles strong{font-size:1rem}
+    .square-power .power-tiles svg{height:19px}
+    .square-power .legend:empty{display:none}
+    .square-card .square-time{font-size:.75rem;color:var(--secondary-text-color);min-height:1em}
+    .square-percentages,.square-cost-parts{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .square-cost-parts{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .square-cost-parts article{padding:4px;font-size:.75rem}
+    .square-cost-parts article strong{font-size:.9rem}
+    .square-net{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+    .square-net strong{font-size:1.35rem}
+    .square-card details .charges-table{min-width:320px}
+    .square-card .square-breakdown{overflow:auto}
+  `;
+
   class EnergyDashboardCard extends HTMLElement {
     static getConfigElement() { return document.createElement('configurable-energy-dashboard-editor'); }
     static getStubConfig() { return {off_peak_start:'00:00',off_peak_end:'00:00'}; }
     setConfig(config) {
+      if (this.isSquare) {
+        this.stopRotation();
+        this.squareData = null;
+      }
       this.config = config;
       this.entities = fields.map(function (field) { return config[field[0]]; }).concat(
         powerFields.map(function (field) {
@@ -281,6 +344,26 @@
     connectedCallback() {
       if (this.config) this.updatePreview();
     }
+    disconnectedCallback() { this.stopRotation(); }
+    stopRotation() {
+      if (this.rotationTimer != null) clearTimeout(this.rotationTimer);
+      this.rotationTimer = null;
+    }
+    scheduleRotation(pages) {
+      this.stopRotation();
+      if (!this.isConnected || !this.rotating || pages.length < 2) return;
+      this.rotationTimer = setTimeout(() => {
+        var index = pages.findIndex(page => page[0] === this.activePage);
+        this.showSquarePage(pages[(index + 1) % pages.length][0]);
+      }, rotationSeconds(this.config) * 1000);
+    }
+    showSquarePage(page, focus) {
+      this.activePage = page;
+      this.stopRotation();
+      if (this.squareData) this.render(...this.squareData);
+      else this.scheduleRotation(enabledPages(this.config));
+      if (focus) this.querySelector('[data-page="' + page + '"]')?.focus();
+    }
     updatePreview() {
       if (this.entities.some(Boolean)) {
         this.refresh();
@@ -292,7 +375,15 @@
       while (ancestor && ancestor.localName !== 'hui-card-picker') {
         ancestor = ancestor.parentElement || ancestor.getRootNode().host;
       }
-      if (ancestor) {
+      if (ancestor && this.isSquare) {
+        var sampleStart = midnight(0);
+        var sampleRows = this.entities.map(function (_, i) {
+          return [[sampleStart, 0], [sampleStart + 6 * 3600000, i < 5 ? i + 1 : 500]];
+        });
+        this.previewSample = true;
+        this.render(sampleRows, [], sampleStart, midnight(1));
+        this.previewSample = false;
+      } else if (ancestor) {
         var image = document.createElement('img');
         image.src = previewImage(language);
         image.alt = t('Energiedashboard mit Beispieldaten');
@@ -348,7 +439,7 @@
       var now = current.map(last);
       var cost = costs(current[1], current[2], start, end, tariff);
       var euros = cost.series;
-      var state = this._hass.states[entities[5]];
+      var state = (this._hass?.states || {})[entities[5]];
       var soc = state ? parseFloat(state.state) : NaN;
       function tile(title, value, unit, points, max, color) {
         return '<article><div>' + title + '</div><strong>' + value + ' <small>' + unit + '</small></strong>' +
@@ -356,7 +447,8 @@
       }
       var config = this.config;
       var sampleTime = Math.min(Date.now(), end);
-      var hass = this._hass;
+      var hass = this._hass || {states:{}};
+      var square = this.isSquare;
       function livePower(entity) {
         var value = hass.states[entity];
         return value ? parseFloat(value.state) * factor(hass, entity, 'power') : NaN;
@@ -402,7 +494,7 @@
       }
       var hours = [];
       for (var h = 0; h <= 24; h++) {
-        hours.push('<span class="' + (h % 2 ? 'odd' : 'even') + '" style="left:' + h / 24 * 100 + '%">' +
+        hours.push('<span class="' + (h % 2 ? 'odd' : 'even') + (h % 6 === 0 ? ' major' : '') + '" style="left:' + h / 24 * 100 + '%">' +
           ('0' + h).slice(-2) + ':00</span>');
       }
       var labels = ['PV', t('Haus'), t('Netz'), t('Batterie'), t('Ladepunkt'), t('PV-Prognose')];
@@ -424,16 +516,17 @@
       function kw(watts) {
         return Number.isFinite(watts) ? format(watts / 1000, 2) + ' kW' : '–';
       }
+      function readingAttribute(i) { return square ? ' data-reading="' + i + '"' : ''; }
       function swatch(i) {
         return '<i class="swatch' + (i === 5 ? ' forecast' : '') + '" style="background:' + colors[i] + '"></i>';
       }
       var legend = labels.map(function (label, i) {
-        if (i === 5 ? !config.forecast_entry : !readings[i].configured) return '';
+        if (i === 5 ? !config.forecast_entry : !readings[i].configured || (square && readings[i].tile)) return '';
         var value = i === 5 ? atTime(forecastToday, nowTime, true) : readings[i].watts;
-        return '<span>' + swatch(i) + label + ' <b>' + kw(value) + '</b></span>';
+        return '<span>' + swatch(i) + label + ' <b' + readingAttribute(i) + '>' + kw(value) + '</b></span>';
       }).join('');
       var powerTiles = readings.map(function (reading, i) {
-        if (!reading.tile) return '';
+        if (!reading.tile || (square && !reading.configured)) return '';
         var points = reading.points;
         if (points.length && Number.isFinite(reading.watts) && points[points.length - 1][0] < sampleTime) {
           points = points.concat([[sampleTime, last(points)]]);
@@ -443,14 +536,14 @@
         }, [0, Math.max(0, reading.watts || 0)]);
         if (Number.isFinite(reading.watts)) bounds[0] = Math.min(bounds[0], reading.watts);
         if (bounds[0] === bounds[1]) bounds[1] = 1000;
-        return '<article><div>' + labels[i] + '</div><strong>' + kw(reading.watts) + '</strong>' +
+        return '<article><div>' + (square ? swatch(i) : '') + labels[i] + '</div><strong' + readingAttribute(i) + '>' + kw(reading.watts) + '</strong>' +
           plot([points], start, end, bounds[0], bounds[1], true, 44, [colors[i]], null, true) + '</article>';
       }).filter(Boolean).join('');
       var powerChart = '<div class="plot"><div class="y-axis">' + ticks.join('') + '</div>' +
         '<div class="plot-area" tabindex="0" aria-label="Leistungsverlauf. Pfeiltasten zeigen die Werte zur gewählten Uhrzeit.">' +
         plot(traces, start, end, min, max, false, 220, null, step) +
         '<div class="crosshair" hidden></div></div><div class="power-tooltip" hidden></div>' +
-        '<div class="x-axis">' + hours.join('') + '</div></div><div class="legend">' + legend + '</div>';
+        '<div class="x-axis">' + hours.join('') + '</div></div>' + (square ? '' : '<div class="legend">' + legend + '</div>');
 
       var pvUsed = Number.isFinite(now[0]) && Number.isFinite(now[2]) ? Math.max(0, now[0] - now[2]) : NaN;
       var ownUse = now[0] > 0 ? 100 * pvUsed / now[0] : NaN;
@@ -504,7 +597,7 @@
       var previousCharges = this.querySelector('.charges');
       var chargesOpen = previousCharges && previousCharges.open;
       var title = typeof this.config.title === 'string' ? this.config.title.trim() : '';
-      this.innerHTML = '<style>configurable-energy-dashboard-card{display:block}configurable-energy-dashboard-card ha-card{padding:10px}' +
+      var baseStyle = '<style>configurable-energy-dashboard-card{display:block}configurable-energy-dashboard-card ha-card{padding:10px}' +
         'configurable-energy-dashboard-card h2{margin:0 0 8px;font-size:1.04rem}configurable-energy-dashboard-card .tiles,configurable-energy-dashboard-card .summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}' +
         'configurable-energy-dashboard-card article,configurable-energy-dashboard-card section{border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-width:0}' +
         'configurable-energy-dashboard-card article strong{display:block;font-size:1.6rem;line-height:1.25}configurable-energy-dashboard-card small{font-size:.75rem}' +
@@ -530,15 +623,62 @@
         'configurable-energy-dashboard-card .charges summary{cursor:pointer;font-size:1.04rem;font-weight:600}configurable-energy-dashboard-card .charges[open] summary{margin-bottom:8px}' +
         'configurable-energy-dashboard-card .card-title{margin:0 0 10px;font-size:1.25rem;overflow-wrap:anywhere}' +
         'configurable-energy-dashboard-card .power-tiles{margin-top:8px}configurable-energy-dashboard-card .power-tiles article:last-child:nth-child(odd){grid-column:1/-1}' +
-        '</style><ha-card>' + (config.hide_title ? '' : '<h2 class="card-title"></h2>') + '<div class="tiles">' +
+        '</style>';
+      var dailyTiles = '<div class="tiles">' +
         tile(t('PV-Ertrag heute'),format(now[0],2),'kWh',current[0],Math.max(20,now[0]||0),colors[0]) +
         tile(t('Netzbezug heute'),format(now[1],2),'kWh',current[1],Math.max(20,now[1]||0),colors[2]) +
         tile(t('Batterieladezustand'),format(soc,0),'%',rows[5],100,colors[3]) +
-        tile(t('Stromkosten heute'),Number.isFinite(last(euros)) ? '≈ '+format(last(euros),2) : '–','€',euros,Math.max(20,last(euros)||0),'#ff9830') +
-        '</div>' + (powerTiles ? '<div class="tiles power-tiles">' + powerTiles + '</div>' : '') + '<section><h2>' + t('Leistung heute') + '</h2>'+powerChart+'</section>' +
-        '<section><h2>' + t('Tagesbilanz · ≈ Näherungswert') + '</h2>'+balance+'</section>' +
-        '<section><details class="charges"' + (chargesOpen ? ' open' : '') + '><summary>' + t('Stromkosten heute · Aufschlüsselung') + '</summary>' + charges + '</details></section></ha-card>';
+        tile(t('Stromkosten heute'),Number.isFinite(last(euros)) ? '≈ '+format(last(euros),2) : '–','€',euros,Math.max(20,last(euros)||0),'#ff9830') + '</div>';
+      var tileGrid = powerTiles ? '<div class="tiles power-tiles">' + powerTiles + '</div>' : '';
+      var breakdown = '<details class="charges"' + (chargesOpen ? ' open' : '') + '><summary>' +
+        t('Stromkosten heute · Aufschlüsselung') + '</summary>' + '<div class="square-breakdown">' + charges + '</div></details>';
+      var heading = config.hide_title ? '' : '<h2 class="card-title"></h2>';
+      if (square) {
+        if (!this.previewSample) this.squareData = [rows, forecast, start, end];
+        var pages = this.rotating ? enabledPages(config) : squarePages.filter(page => page[0] === this.squarePage);
+        if (!pages.some(page => page[0] === this.activePage)) this.activePage = pages[0][0];
+        var tabs = pages.length < 2 ? '' : '<div class="square-tabs">' + pages.map(page =>
+          '<button type="button" data-page="' + page[0] + '" aria-pressed="' + (page[0] === this.activePage) + '">' +
+          squareLabel(page, locale) + '</button>').join('') + '</div>';
+        var content;
+        if (this.activePage === 'overview') {
+          content = '<h2>' + (locale === 'de-DE' ? 'Tagesübersicht' : 'Daily overview') + '</h2>' + dailyTiles;
+        } else if (this.activePage === 'power') {
+          content = '<h2>' + t('Leistung heute') + '</h2>' + powerChart +
+            '<div class="square-time" aria-live="off"></div><div class="square-readings">' +
+            '<div class="legend">' + legend + '</div>' + tileGrid + '</div>';
+        } else {
+          var importCost = cost.go * tariff?.offPeak + cost.standard * tariff?.standard;
+          var exportCredit = now[2] * tariff?.feedIn;
+          function metric(label, value) { return '<article>' + label + '<strong>' + value + '</strong></article>'; }
+          content = '<h2>' + (locale === 'de-DE' ? 'Tagesbilanz & Kosten' : 'Daily balance & costs') + '</h2>' +
+            '<div class="square-percentages">' + metric(t('Eigenverbrauch'), approx(ownUse, 1, '%')) +
+            metric(t('Autarkie'), approx(autonomy, 1, '%')) + '</div>' +
+            table([], [[t('Einspeisung'), approx(now[2], 2, 'kWh')], [t('Batterieladung'), approx(now[3], 2, 'kWh')],
+              [t('Batterieentladung'), approx(now[4], 2, 'kWh')], [t('Stand'), timestamp(latest)]], 'summary-table') +
+            '<div class="square-net">' + t('Nettokosten') + '<strong>' + approx(last(euros), 2, '€') + '</strong></div>' +
+            '<div class="square-cost-parts">' + metric(t('Netzbezug'), amount(importCost, 2, '€')) +
+            metric(locale === 'de-DE' ? 'Grundpreis' : 'Standing charge', amount(tariff?.daily, 2, '€')) +
+            metric(t('Einspeisevergütung'), amount(exportCredit, 2, '€')) + '</div>' + breakdown;
+        }
+        this.innerHTML = baseStyle.replaceAll(cardType, this.localName) +
+          '<style>' + squareStyle + '</style><ha-card class="square-card">' + heading + tabs +
+          '<div class="square-page square-' + this.activePage + '">' + content + '</div></ha-card>';
+        if (!this.previewSample) {
+          if (tabs) this.querySelector('.square-tabs').addEventListener('click', event => {
+            var page = event.target.dataset.page;
+            if (page) this.showSquarePage(page, true);
+          });
+          if (this.rotationTimer == null) this.scheduleRotation(pages);
+        }
+      } else {
+        this.innerHTML = baseStyle + '<ha-card>' + heading + dailyTiles + tileGrid +
+          '<section><h2>' + t('Leistung heute') + '</h2>' + powerChart + '</section>' +
+          '<section><h2>' + t('Tagesbilanz · ≈ Näherungswert') + '</h2>' + balance + '</section>' +
+          '<section>' + breakdown + '</section></ha-card>';
+      }
       if (!config.hide_title) this.querySelector('.card-title').textContent = title || defaultTitle;
+      if (square && this.activePage !== 'power') return;
       var area = this.querySelector('.plot-area');
       var crosshair = this.querySelector('.crosshair');
       var tooltip = this.querySelector('.power-tooltip');
@@ -549,6 +689,10 @@
         var time = start + selection * (end - start);
         crosshair.hidden = false;
         crosshair.style.left = selection * 100 + '%';
+        if (square) {
+          updateReadings(time);
+          return;
+        }
         tooltip.hidden = false;
         tooltip.innerHTML = '<strong>' + (selection === 1 ? '24:00' : times.format(time)) + '</strong>' +
           labels.map(function (label, i) {
@@ -562,6 +706,17 @@
         var left = marker + 12 + box <= width ? marker + 12 : marker - box - 12;
         tooltip.style.left = Math.max(0, left) + 'px';
       }
+      var card = this;
+      function updateReadings(time) {
+        card.querySelector('.square-time').textContent = time === null ?
+          (locale === 'de-DE' ? 'Aktuell' : 'Current') : selection === 1 ? '24:00' : times.format(time);
+        card.querySelectorAll('[data-reading]').forEach(function (value) {
+          var i = Number(value.dataset.reading);
+          value.textContent = kw(time === null ? (i === 5 ? atTime(forecastToday, nowTime, true) : readings[i].watts) :
+            atTime(i === 5 ? forecastToday : traces[i], time, i === 5));
+        });
+      }
+      if (square) updateReadings(null);
       function point(event) {
         var rect = area.getBoundingClientRect();
         if (rect.width) show((event.clientX - rect.left) / rect.width);
@@ -570,7 +725,11 @@
         crosshair.hidden = true;
         tooltip.hidden = true;
         selection = null;
+        if (square) updateReadings(null);
       }
+      if (square) area.addEventListener('pointermove', function (event) {
+        if (event.pointerType === 'touch' && event.buttons) point(event);
+      });
       area.addEventListener('mousemove', point);
       area.addEventListener('mouseleave', hide);
       area.addEventListener('click', point);
@@ -619,6 +778,16 @@
       control(appearance, 'title', t('Kartentitel (optional)'), 'text');
       this.controls.title.placeholder = defaultTitle;
       control(appearance, 'hide_title', t('Titel ausblenden'), 'checkbox');
+      if (this.config?.type === 'custom:' + cardType + '-square') {
+        var rotation = group(t('Seitenwechsel'), t('Wähle die sichtbaren Seiten und die Anzeigedauer pro Seite.'));
+        squarePages.forEach(function (page) {
+          control(rotation, 'square_' + page[0], squareLabel(page, cardLanguage(self._hass)), 'checkbox');
+        });
+        control(rotation, 'rotation_seconds', t('Sekunden pro Seite'), 'number');
+        this.controls.rotation_seconds.min = 1;
+        this.controls.rotation_seconds.max = 86400;
+        this.controls.rotation_seconds.step = '1';
+      }
       var groups = {
         energy: group(t('Energiezähler'), t('Kumulative Zähler in Wh, kWh oder MWh. Verwende getrennte, aufwärts zählende Werte für Netzbezug, Einspeisung, Batterieladung und Batterieentladung. Daraus entstehen Tagesbilanz und Stromkosten.')),
         percent: group(t('Batterieladezustand'), t('Der aktuelle Füllstand in Prozent und sein Tagesverlauf.')),
@@ -682,7 +851,13 @@
         input.addEventListener(type === 'entity' ? 'value-changed' : type === 'text' ? 'input' : 'change', function (event) {
           var value = type === 'entity' ? event.detail.value : type === 'checkbox' ? input.checked : input.value;
           var config = Object.assign({}, self.config);
-          if (!value) delete config[key];
+          if (key.startsWith('square_')) {
+            config[key] = value;
+            if (squarePages.every(page => config['square_' + page[0]] === false)) {
+              self.sync();
+              return;
+            }
+          } else if (!value) delete config[key];
           else config[key] = type === 'number' ? input.valueAsNumber : value;
           if (config[key] === (self.config || {})[key]) return;
           self.config = config;
@@ -700,6 +875,15 @@
       if (!this.controls) return;
       var self = this, config = this.config || {};
       this.syncEntities();
+      if (this.controls.rotation_seconds) {
+        var pages = enabledPages(config);
+        squarePages.forEach(function (page) {
+          self.controls['square_' + page[0]].checked = pages.includes(page);
+          self.controls['square_' + page[0]].disabled = pages.length === 1 && pages.includes(page);
+        });
+        if (this.controls.rotation_seconds !== this.shadowRoot.activeElement)
+          this.controls.rotation_seconds.value = rotationSeconds(config);
+      }
       this.controls.hide_title.checked = !!config.hide_title;
       var title = typeof config.title === 'string' ? config.title : '';
       if (this.controls.title.value !== title) this.controls.title.value = title;
@@ -779,4 +963,26 @@
       preview:true
     });
   }
+  [
+    ['', 'Wechsel', 'Rotation', null],
+    ['-overview', 'Übersicht', 'Overview', 'overview'],
+    ['-power', 'Leistung', 'Power', 'power'],
+    ['-balance', 'Bilanz & Kosten', 'Balance & Costs', 'balance']
+  ].forEach(function ([suffix, german, english, page]) {
+    var type = cardType + '-square' + suffix;
+    if (customElements.get(type)) return;
+    class SquareEnergyCard extends EnergyDashboardCard {
+      get isSquare() { return true; }
+      get squarePage() { return page; }
+      get rotating() { return page === null; }
+      getCardSize() { return 7; }
+      static getStubConfig() { return Object.assign(super.getStubConfig(), {hide_title:true}); }
+    }
+    customElements.define(type, SquareEnergyCard);
+    window.customCards = window.customCards || [];
+    window.customCards.push({
+      type:type, name:defaultTitle + ' · Square · ' + english,
+      description:'Quadrat · ' + german + ' · 480 × 480', preview:true
+    });
+  });
 }());
